@@ -248,6 +248,9 @@ body.editing .gwrap{border-color:#2F7D3B;box-shadow:0 0 0 1px #2F7D3B}
 .idlg h2{margin:0;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .idlg p{margin:0;line-height:1.45}
 .idlg ul{margin:0;padding-left:18px;max-height:220px;overflow:auto;font-size:13px;color:var(--muted)}
+#pText{width:100%;min-height:200px;font-family:var(--mono);font-size:12px;border:1px solid var(--line2);background:var(--surface2);border-radius:6px;padding:8px;resize:vertical;white-space:pre;overflow:auto}
+.idlg ul.iwarn{color:#B4541A}.idlg ul.iwarn:empty{display:none}
+.idlg .perr{color:#D0342C;font-size:12.5px;margin:0}.idlg .perr:empty{display:none}
 .idlg ul li b{color:var(--ink);font-weight:500}
 
 @media (max-width:720px){
@@ -320,7 +323,7 @@ body.editing .gwrap{border-color:#2F7D3B;box-shadow:0 0 0 1px #2F7D3B}
     <span class="pdfgrp"><button class="btn" id="btnPdf">Exportera PDF</button><select id="pdfSize" aria-label="Pappersstorlek för PDF"><option value="a3">A3</option><option value="a4">A4</option></select></span>
     <button class="btn" id="btnCsv">Exportera till Excel (CSV)</button>
     <button class="btn" id="btnSaveJson">Spara kopia (JSON)</button>
-    <button class="btn" id="btnImport">Importera</button><input type="file" id="fileImport" accept=".csv,.xlsx,.xls,.json,text/csv" hidden>
+    <button class="btn" id="btnImport">Importera</button><button class="btn" id="btnPaste">Klistra in</button><input type="file" id="fileImport" accept=".csv,.xlsx,.xls,.json,text/csv" hidden>
   </div>
 </div>
 <div class="hint">
@@ -361,12 +364,21 @@ body.editing .gwrap{border-color:#2F7D3B;box-shadow:0 0 0 1px #2F7D3B}
   <div class="field"><label for="fNote">Kommentar</label><textarea id="fNote" rows="3"></textarea></div>
   <div class="prow" style="margin-top:auto"><span class="notice" id="fSum"></span><button class="btn danger" id="fDelete">Ta bort moment</button></div>
 </aside>
+<div class="scrim" id="pScrim" hidden></div>
+<div class="idlg" id="pDlg" hidden role="dialog" aria-modal="true" aria-labelledby="pHead">
+  <h2 id="pHead">Klistra in moment</h2>
+  <p>Klistra in en tidsplan i importformatet – från Claude-skillen <b>tidsplan-import</b> eller kopierad från Excel. Raden med rubrikerna (Projekt, Moment, Start, Slut …) ska vara med. Du får se allt innan något sparas.</p>
+  <textarea id="pText" spellcheck="false" aria-label="Tidsplan att klistra in" placeholder="Plan;Hotellet 8&#10;Projekt;Moment;Start;Slut;Resurser;Timmar;Färg;Följer efter;Klar;Kommentar&#10;Plan 8;STYR - Komplettering 8.1;2026-12-14;2026-12-16;FS;24;Orange;;;"></textarea>
+  <p class="perr" id="pErr"></p>
+  <div class="prow"><button class="btn" id="pTpl" type="button">Ladda ner mall</button><span style="display:flex;gap:8px"><button class="btn" id="pCancel" type="button">Avbryt</button><button class="btn primary" id="pRead" type="button">Läs in</button></span></div>
+</div>
 <div class="scrim" id="iScrim" hidden></div>
 <div class="idlg" id="iDlg" hidden role="dialog" aria-modal="true" aria-labelledby="iHead">
   <h2 id="iHead">Importera</h2>
   <p id="iMsg"></p>
   <ul id="iList"></ul>
-  <div class="prow"><button class="btn" id="iCancel">Avbryt</button><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="iAdd">Lägg till i planen</button><button class="btn primary" id="iReplace">Ersätt planen</button></span></div>
+  <ul id="iWarn" class="iwarn"></ul>
+  <div class="prow"><button class="btn" id="iCancel">Avbryt</button><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="iNewPlan" hidden>Skapa planen</button><button class="btn" id="iAdd">Lägg till i den här planen</button><button class="btn danger" id="iReplace">Ersätt planen</button></span></div>
 </div>
 <div class="scrim" id="tScrim" hidden></div>
 <div class="idlg" id="tDlg" hidden role="dialog" aria-modal="true" aria-labelledby="tHead">
@@ -661,7 +673,7 @@ function render(){
   if(isOv()){$("btnFold").hidden=!plans.size;$("btnFold").textContent=[...plans.keys()].some(k=>!ovCollapsed.has(k))?"Fäll ihop alla planer":"Fäll ut alla planer"}
   else{const ps=[...tasks].filter(([,t])=>t.kind==="project");$("btnFold").hidden=!ps.length;$("btnFold").textContent=ps.some(([id])=>!myFold.has(id))?"Fäll ihop alla":"Fäll ut alla"}
   $("btnMine").setAttribute("aria-pressed",String(mineOnly));$("btnMine").hidden=!resOK;
-  ["btnProj","btnTpl","btnAdd","btnImport","btnDelPlan","btnSaveJson"].forEach(b=>{const e=$(b);if(e)e.hidden=isOv()});$("planTitle").readOnly=isOv()||!editMode;
+  ["btnProj","btnTpl","btnAdd","btnImport","btnPaste","btnDelPlan","btnSaveJson"].forEach(b=>{const e=$(b);if(e)e.hidden=isOv()});$("planTitle").readOnly=isOv()||!editMode;
   $("stSpan").textContent=isFinite(mn)?`${fd(mn)} – ${fd(mx)} (${workdays(mn,mx)} dgr)`:"–";
   $("gwrap").scrollLeft=sl;
   if(openId)fillPanelSummary();
@@ -861,7 +873,7 @@ const fname=ext=>($("planTitle").value||"Tidsplan").replace(/[\\/:*?"<>|]/g,"-")
 $("btnSaveJson").onclick=()=>{fileDownload(fname(".json"),JSON.stringify({title:$("planTitle").value,tasks:[...tasks].map(([id,t])=>[id,toDoc(t)])},null,1),"application/json");setSave("Kopia sparad – läs in den med Importera i valfri webbläsare.")};
 $("btnImport").onclick=()=>$("fileImport").click();
 function parseCSV(text){ // hanterar ; , och tab samt citattecken
-  text=text.replace(/^﻿/,"");const first=text.split(/\r?\n/)[0]||"";
+  text=text.replace(/^﻿/,"");const lines=text.split(/\r?\n/);const first=lines.find(l=>/(^|[;,\t"])\s*moment\s*("|[;,\t]|$)/i.test(l))||lines[0]||"";
   const sep=[";","\t",","].sort((a,b)=>first.split(b).length-first.split(a).length)[0];
   const rows=[];let row=[],cell="",q=false;
   for(let i=0;i<text.length;i++){const c=text[i];
@@ -883,76 +895,126 @@ function parseDate(v){
   if(/^\d{5}(\.\d+)?$/.test(v))return parseDate(parseFloat(v));
   return null;
 }
+// resurs: e-post, namn, del före @, initialer (FS) eller förnamn – måste vara entydigt
+const deacc=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+function matchWho(x){x=String(x||"").trim().toLowerCase();if(!x)return null;if(x.includes("@"))return x;x=deacc(x);
+  const all=[...new Set([...members.keys(),...[...tasks.values()].flatMap(whoList)])];
+  const by=f=>{const m=all.filter(f);return m.length===1?m[0]:null};
+  return by(e=>deacc(personName(e))===x)||by(e=>{const l=deacc(e.split("@")[0]);return l===x||l.replace(/[._-]+/g," ")===x})
+    ||(/^[a-z]{2,3}$/.test(x)?by(e=>deacc(initials(e))===x):null)||by(e=>deacc(personName(e)).split(/\s+/)[0]===x)}
 function rowsToTasks(rows){
   const norm=x=>String(x??"").trim().toLowerCase();
   const hi=rows.findIndex(r=>r.some(c=>norm(c)==="moment"));
   if(hi<0)throw new Error("Hittar ingen kolumn som heter Moment.");
-  const H=rows[hi].map(norm);const col=n=>H.indexOf(n);
-  const cWho=col("resurs"),cName=col("moment"),cTyp=col("typ"),cProj=col("projekt"),cH=col("timmar"),cC=col("färg")>=0?col("färg"):col("farg"),cN=col("kommentar");
+  let title=null;const warn=[],unknown=new Set(),outside=new Set();
+  rows.slice(0,hi).forEach(r=>{if(norm(r[0]).replace(/:$/,"")==="plan"&&String(r[1]??"").trim())title=String(r[1]).trim()});
+  const H=rows[hi].map(norm);const col=(...n)=>{for(const x of n){const i=H.indexOf(x);if(i>=0)return i}return -1};
+  const cWho=col("resurs","resurser"),cName=col("moment"),cTyp=col("typ"),cProj=col("projekt"),cH=col("timmar"),cC=col("färg","farg"),cN=col("kommentar"),
+        cDep=col("följer efter","foljer efter"),cKlar=col("klar"),cPct=col("färdigt","färdigt %","%");
+  const cell=(r,c)=>c>=0?String(r[c]??"").trim():"";
   const pairs=[];for(let k=1;k<=10;k++){const sN=k===1?"start":"start "+k,eN=k===1?"stopp":"stopp "+k;
     const si=H.indexOf(sN),ei=H.indexOf(eN)>=0?H.indexOf(eN):H.indexOf(k===1?"slut":"slut "+k);if(si>=0)pairs.push([si,ei])}
   if(!pairs.length)throw new Error("Hittar ingen kolumn som heter Start.");
-  const out=[],skipped=[];
+  const out=[],skipped=[],byKey=new Map();
   rows.slice(hi+1).forEach((r,i)=>{
-    const name=String(r[cName]??"").trim();if(!name)return;
-    const typ=cTyp>=0?norm(r[cTyp]):"";const proj=cProj>=0?String(r[cProj]??"").trim():"";
-    const colr0=String(r[cC]??"").trim();const cn0=COLORS.find(([n])=>n.toLowerCase()===colr0.toLowerCase());
-    if(typ==="plan")return;
-    if(typ==="projekt"){out.push({kind:"project",parent:"",collapsed:false,name,color:cn0?cn0[0]:"Blå",hours:0,note:String(cN>=0?r[cN]??"":""),created:Date.now()+i,segs:[],_pname:name});return}
-    const segs=[];pairs.forEach(([si,ei])=>{const s=parseDate(r[si]);if(s==null)return;const e=ei>=0?parseDate(r[ei]):null;segs.push([s,e==null?s:e])});
+    const name=cell(r,cName);if(!name)return;
+    const typ=norm(cell(r,cTyp));const proj=cell(r,cProj);
+    const cn=COLORS.find(([n])=>n.toLowerCase()===cell(r,cC).toLowerCase());
+    if(typ==="plan"){title=name;return}
+    if(typ==="projekt"){if(!out.some(t=>t.kind==="project"&&t.name.toLowerCase()===name.toLowerCase()))out.push({kind:"project",parent:"",collapsed:false,name,color:cn?cn[0]:"Blå",hours:0,note:cell(r,cN),created:Date.now()+i,segs:[],_pname:name});return}
+    const segs=[];pairs.forEach(([si,ei])=>{const s=parseDate(r[si]);if(s==null)return;const e=ei>=0?parseDate(r[ei]):null;
+      if(e!=null&&e<s)warn.push(`"${name}": slutdatum före startdatum – vänt.`);segs.push([s,e==null?s:e])});
     if(!segs.length){skipped.push(name);return}
-    const colr=String(r[cC]??"").trim();const cn=COLORS.find(([n])=>n.toLowerCase()===colr.toLowerCase());
-    const wv=cWho>=0?String(r[cWho]??"").trim().toLowerCase():"";const assignee=joinWho(wv.split(/\s*[,;\/]\s*/).filter(Boolean).map(x=>x.includes("@")?x:([...members].find(([,n])=>(n||"").toLowerCase()===x)||[""])[0]));
-    const t={assignee,kind:"task",parent:"",collapsed:false,_proj:proj,name,color:cn?cn[0]:"Blå",hours:Math.max(0,parseFloat(String(r[cH]??"").replace(",",".").replace(/\s/g,""))||0),note:String(cN>=0?r[cN]??"":""),created:Date.now()+i,segs};
-    normalize(t);out.push(t);
+    const ws=cell(r,cWho).split(/\s*[,;\/]\s*/).filter(Boolean).map(x=>{const m=matchWho(x);if(!m)unknown.add(x);else if(resOK&&!members.has(m))outside.add(m);return m}).filter(Boolean);
+    const kv=norm(cell(r,cKlar));const done=["ja","x","1","true","klar","✓","100","100%","100 %"].includes(kv);
+    const pv=parseFloat(cell(r,cPct).replace("%","").replace(",","."));const progress=isFinite(pv)?clampPct(pv):0;
+    const deps=cell(r,cDep).split("|").map(s=>s.trim()).filter(Boolean);
+    const key=proj.toLowerCase()+"\u0001"+name.toLowerCase();
+    if(byKey.has(key)){const t=byKey.get(key);t.segs.push(...segs);normalize(t);return} // samma moment på flera rader = flera perioder
+    const t={assignee:joinWho(ws),kind:"task",parent:"",collapsed:false,_proj:proj,name,color:cn?cn[0]:"Blå",
+      hours:Math.max(0,parseFloat(cell(r,cH).replace(",",".").replace(/\s/g,""))||0),note:cell(r,cN),created:Date.now()+i,segs,done,progress,_deps:deps};
+    normalize(t);out.push(t);byKey.set(key,t);
   });
-  return {out,skipped};
+  unknown.forEach(x=>warn.push(`Okänd resurs "${x}" – momentet läggs in utan den.`));
+  outside.forEach(x=>warn.push(`${x} är inte användare i tidsplanen – syns inte i någon kalender förrän adressen läggs till.`));
+  return {out,skipped,title,warn};
 }
 let pendingImport=null;
+function showImport(res,title,src){
+  if(!res.out.some(t=>t.kind!=="project"))throw new Error("Hittade inga moment med startdatum.");
+  title=title||res.title||null;pendingImport={...res,title};
+  const np=res.out.filter(t=>t.kind==="project").length,nt=res.out.length-np;
+  const cur=(plans.get(planId)||{}).title||"";const same=!!title&&title.toLowerCase()===cur.toLowerCase();
+  const ex=title&&!same?[...plans.values()].find(p=>(p.title||"").toLowerCase()===title.toLowerCase()):null;
+  $("iMsg").textContent=`Hittade ${nt} moment`+(np?` och ${np} projekt`:"")+` i ${src}.`+(res.skipped.length?` ${res.skipped.length} rad(er) saknade startdatum och hoppas över.`:"")
+    +(title&&!same?` Filen gäller planen "${title}"${ex?" som redan finns":""}.`:"")+" Moment som redan finns i samma projekt hoppas över.";
+  const ul=$("iList");ul.innerHTML="";res.out.slice(0,60).forEach(t=>{const li=document.createElement("li");const b=document.createElement("b");b.textContent=(t.kind==="project"?"Projekt: ":t._proj?t._proj+" – ":"")+t.name;if(t.kind==="project"){li.append(b);ul.append(li);return}
+    li.append(b,` · ${fd(t.segs[0][0])}`+(t.segs.length>1?` · ${t.segs.length} perioder`:"")+(t.hours?` · ${t.hours} h`:"")+(t.assignee?" · "+whoList(t).map(initials).join(", "):"")+(t.done?" · klar":t.progress?` · ${t.progress} %`:""));ul.append(li)});
+  if(res.out.length>60){const li=document.createElement("li");li.textContent=`… och ${res.out.length-60} till`;ul.append(li)}
+  const wl=$("iWarn");wl.innerHTML="";(res.warn||[]).forEach(w=>{const li=document.createElement("li");li.textContent=w;wl.append(li)});
+  const nb=$("iNewPlan");nb.hidden=!title||same;nb.textContent=ex?`Lägg till i "${title}"`:`Skapa planen "${title}"`;
+  $("iAdd").textContent=cur?`Lägg till i "${cur}"`:"Lägg till i den här planen";$("iAdd").classList.toggle("primary",nb.hidden);
+  $("iDlg").hidden=false;$("iScrim").hidden=false;(nb.hidden?$("iAdd"):nb).focus();
+}
 $("fileImport").onchange=async()=>{
   const f=$("fileImport").files[0];$("fileImport").value="";if(!f)return;
   try{
     const ext=f.name.toLowerCase().split(".").pop();let res,title=null;
-    if(ext==="json"){const o=JSON.parse(await f.text());if(!Array.isArray(o.tasks))throw new Error("Filen är ingen sparad kopia.");res={out:o.tasks.map(([oid,d])=>({...fromDoc(d),_oid:oid})),skipped:[]};title=o.title||null}
+    if(ext==="json"){const o=JSON.parse(await f.text());if(!Array.isArray(o.tasks))throw new Error("Filen är ingen sparad kopia.");res={out:o.tasks.map(([oid,d])=>({...fromDoc(d),_oid:oid})),skipped:[],warn:[]};title=o.title||null}
     else if(ext==="xlsx"||ext==="xls"){
       if(!window.XLSX){setSave("Läser Excel-filen…");try{await loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js")}catch(e){throw new Error("Excel-läsaren kunde inte laddas (kräver internet). Spara filen som CSV i Excel och importera den i stället.")}}
       const wb=XLSX.read(await f.arrayBuffer(),{type:"array"});
       const name=wb.SheetNames.find(n=>n.toLowerCase()==="indata")||wb.SheetNames[0];
       res=rowsToTasks(XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:""}));
     } else res=rowsToTasks(parseCSV(await f.text()));
-    if(!res.out.some(t=>t.kind!=="project"))throw new Error("Filen innehöll inga moment med startdatum.");
-    pendingImport={...res,title};
-    const np=res.out.filter(t=>t.kind==="project").length,nt=res.out.length-np;
-    $("iMsg").textContent=`Hittade ${nt} moment`+(np?` och ${np} projekt`:"")+` i ${f.name}.`+(res.skipped.length?` ${res.skipped.length} rad(er) saknade startdatum och hoppas över.`:"")+" Vill du ersätta planen eller lägga till momenten?";
-    const ul=$("iList");ul.innerHTML="";res.out.slice(0,40).forEach(t=>{const li=document.createElement("li");const b=document.createElement("b");b.textContent=(t.kind==="project"?"Projekt: ":t._proj?"  – ":"")+t.name;if(t.kind==="project"){li.append(b);ul.append(li);return}li.append(b,` · ${fd(t.segs[0][0])}`+(t.segs.length>1?` · ${t.segs.length} perioder`:"")+(t.hours?` · ${t.hours} h`:""));ul.append(li)});
-    $("iDlg").hidden=false;$("iScrim").hidden=false;$("iReplace").focus();
+    showImport(res,title,f.name);
   }catch(e){setSave(e&&e.message?e.message:"Filen kunde inte läsas.",true)}
 };
+// klistra in
+const P_TPL="Plan;Exempelplan\r\nProjekt;Moment;Start;Slut;Resurser;Timmar;Färg;Följer efter;Klar;Kommentar\r\nSkåp AS1;Driftkort AS1;2027-01-11;2027-01-13;FS;24;Orange;;;\r\nSkåp AS1;Programmering AS1;2027-01-14;2027-01-20;JG;40;Lila;Driftkort AS1;;\r\nSkåp AS1;Leverans AS1;2027-01-25;2027-01-25;;0;Grå;Programmering AS1;;Milstolpe\r\n";
+function closePaste(){$("pDlg").hidden=true;$("pScrim").hidden=true}
+$("btnPaste").onclick=()=>{if(!editMode)return;$("pErr").textContent="";$("pDlg").hidden=false;$("pScrim").hidden=false;$("pText").focus()};
+$("pCancel").onclick=closePaste;$("pScrim").onclick=closePaste;
+$("pTpl").onclick=()=>fileDownload("tidsplan-importmall.csv","﻿"+P_TPL,"text/csv");
+$("pRead").onclick=()=>{const txt=$("pText").value;if(!txt.trim()){$("pErr").textContent="Klistra in texten först.";return}
+  try{const res=rowsToTasks(parseCSV(txt));closePaste();showImport(res,null,"texten");$("pText").value=""}catch(e){$("pErr").textContent=e&&e.message?e.message:"Texten kunde inte läsas."}};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("pDlg").hidden)closePaste()});
 function closeImport(){pendingImport=null;$("iDlg").hidden=true;$("iScrim").hidden=true}
 $("iCancel").onclick=closeImport;$("iScrim").onclick=closeImport;
-async function doImport(replace){
-  const imp=pendingImport;closeImport();if(!imp)return;
-  const old=[...tasks.keys()];
+async function doImport(replace,imp0){
+  const imp=imp0||pendingImport;closeImport();if(!imp)return;
   if(replace)tasks=new Map();
   // projekt: befintliga (vid Lägg till) matchas på namn, annars skapas nya
   const pByName=new Map();if(!replace)tasks.forEach((t,id)=>{if(t.kind==="project")pByName.set(t.name.toLowerCase(),id)});
-  const idMap=new Map();const ids=[];
+  const had=new Set();if(!replace)tasks.forEach(t=>{if(t.kind!=="project")had.add((t.parent||"")+"\u0001"+t.name.toLowerCase())});
+  const idMap=new Map(),ids=[],depQ=[];let dup=0;
   imp.out.filter(t=>t.kind==="project").forEach(t=>{const key=t.name.toLowerCase();if(!t._oid&&pByName.has(key))return;const id=newId();pByName.set(key,id);if(t._oid)idMap.set(t._oid,id);const {_pname,_oid,...c}=t;tasks.set(id,c);ids.push(id)});
-  imp.out.filter(t=>t.kind!=="project").forEach(t=>{const id=newId();if(t._oid)idMap.set(t._oid,id);const {_proj,_oid,...c}=t;
-    if(_proj){const key=_proj.toLowerCase();if(!pByName.has(key)){const pid=newId();pByName.set(key,pid);tasks.set(pid,{kind:"project",parent:"",collapsed:false,name:_proj,color:c.color,hours:0,note:"",created:c.created-1,segs:[]});ids.push(pid)}c.parent=pByName.get(key)}
-    tasks.set(id,c);ids.push(id)});
+  imp.out.filter(t=>t.kind!=="project").forEach(t=>{const {_proj,_oid,_deps,...c}=t;
+    if(_proj){const key=_proj.toLowerCase();if(!pByName.has(key)){const pid=newId();pByName.set(key,pid);tasks.set(pid,{kind:"project",parent:"",collapsed:false,name:_proj,color:"Blå",hours:0,note:"",created:c.created-1,segs:[]});ids.push(pid)}c.parent=pByName.get(key)}
+    if(!_oid&&had.has((c.parent||"")+"\u0001"+c.name.toLowerCase())){dup++;return}
+    const id=newId();if(_oid)idMap.set(_oid,id);tasks.set(id,c);ids.push(id);if(_deps&&_deps.length)depQ.push([id,_deps])});
   ids.forEach(id=>{const t=tasks.get(id);if(t.parent&&idMap.has(t.parent))t.parent=idMap.get(t.parent)});
+  const miss=new Set();
+  depQ.forEach(([id,names])=>{const t=tasks.get(id);const found=names.map(n=>{const k=n.toLowerCase();
+      const hit=[...tasks].find(([o,x])=>o!==id&&x.kind!=="project"&&(x.parent||"")===(t.parent||"")&&x.name.toLowerCase()===k)||[...tasks].find(([o,x])=>o!==id&&x.kind!=="project"&&x.name.toLowerCase()===k);
+      if(!hit)miss.add(n);return hit&&hit[0]}).filter(Boolean);
+    t.deps=[...new Set([...depList(t),...found])].join(",")});
   if(imp.title&&replace)$("planTitle").value=imp.title;
   render();
-  if(!sb||!planId)return;
+  const extra=(dup?`, ${dup} fanns redan och hoppades över`:"")+(miss.size?`. Hittade inte "Följer efter": ${[...miss].join(", ")}`:"");
+  if(!sb||!planId){setSave(`${ids.length} rader importerade${extra}.`);return}
   setSave("Importerar…");
   const now=new Date().toISOString();ids.forEach(id=>{const t=tasks.get(id);t.who=me.email;t.at=now});
   let err=null;
   if(replace){const r=await sb.from("items").delete().eq("plan_id",planId);err=r.error}
-  if(!err){const rows=ids.map(id=>toRow(id,tasks.get(id)));for(let k=0;k<rows.length&&!err;k+=200){const r=await sb.from("items").upsert(rows.slice(k,k+200));err=r.error}}
+  if(!err){const rows=ids.map(id=>toRow(id,tasks.get(id)));for(let k=0;k<rows.length&&!err;k+=200){let r=await sb.from("items").upsert(rows.slice(k,k+200));
+      if(r.error&&!noProg&&/progress|done/i.test(r.error.message||"")){noProg=true;r=await sb.from("items").upsert(ids.slice(k,k+200).map(id=>toRow(id,tasks.get(id))))}err=r.error}}
   if(!err&&imp.title&&replace){const r=await sb.from("plans").update({title:imp.title}).eq("id",planId);err=r.error;if(!err){plans.get(planId).title=imp.title;fillPlanSel()}}
-  setSave(err?"Importen blev inte komplett: "+sbErr(err):`${ids.length} rader importerade.`,!!err);
+  setSave(err?"Importen blev inte komplett: "+sbErr(err):`${ids.length} rader importerade${extra}.`,!!err||miss.size>0);
 }
+$("iNewPlan").onclick=async()=>{const imp=pendingImport;if(!imp||!imp.title)return;closeImport();
+  try{const ex=[...plans.values()].find(p=>(p.title||"").toLowerCase()===imp.title.toLowerCase());const id=ex?ex.id:await createPlan(imp.title);
+    await openPlan(id);if(planId!==id)return;await doImport(false,imp)}catch(e){setSave(sbErr(e),true)}};
 $("iReplace").onclick=()=>doImport(true);$("iAdd").onclick=()=>doImport(false);
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("iDlg").hidden)closeImport()});
 async function exportPdf(){
@@ -1152,7 +1214,7 @@ function renderDeps(){
 $("btnDeps").onclick=()=>{showDeps=!showDeps;try{localStorage.setItem("tidsplan-deps",showDeps?"1":"0")}catch(e){}render()};
 // ---------- redigeringslås ----------
 let editMode=false,lastAct=Date.now();const EDIT_MS=3*60*1000;
-const EDIT_BTNS=["btnProj","btnTpl","btnAdd","btnImport","btnDelPlan","btnNewPlan"];
+const EDIT_BTNS=["btnProj","btnTpl","btnAdd","btnImport","btnPaste","btnDelPlan","btnNewPlan"];
 function applyPanelRO(){const ro=!editMode;$("fRoNote").hidden=!ro;
   $("panel").querySelectorAll("input,select,textarea,button").forEach(e=>{if(e.id!=="pClose")e.disabled=ro});
   $("fDelete").hidden=ro;$("fAddPeriod").hidden=ro;}
@@ -1216,7 +1278,7 @@ $("bkCreate").onclick=async()=>{const b=$("bkCreate");b.disabled=true;$("bkMsg")
   $("bkLabel").value="";$("bkMsg").textContent="Backup skapad.";bkLoad()};
 async function bkDaily(){const {error}=await sb.rpc("ensure_daily_backup");if(error&&/function|schema cache|PGRST202/i.test(error.message+(error.code||"")))$("btnBackup").hidden=true}
 // ---------- ny version ----------
-const APP_BUILD="20261127-085000";let nvSnooze=0,nvFound=false;
+const APP_BUILD="20261130-065533";let nvSnooze=0,nvFound=false;
 async function checkVersion(){
   if(nvFound&&Date.now()<nvSnooze)return;
   try{const r=await fetch(location.pathname+"?v="+Date.now(),{cache:"no-store"});if(!r.ok)return;const t=await r.text();
