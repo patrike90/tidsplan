@@ -365,8 +365,8 @@ body.editing .gwrap{border-color:#2F7D3B;box-shadow:0 0 0 1px #2F7D3B}
   <div class="prow" style="margin-top:auto"><span class="notice" id="fSum"></span><button class="btn danger" id="fDelete">Ta bort moment</button></div>
 </aside>
 <div class="scrim" id="pScrim" hidden></div>
-<div class="idlg" id="pDlg" hidden role="dialog" aria-modal="true" aria-labelledby="pHead">
-  <h2 id="pHead">Klistra in moment</h2>
+<div class="idlg" id="pDlg" hidden role="dialog" aria-modal="true" aria-labelledby="pasteHead">
+  <h2 id="pasteHead">Klistra in moment</h2>
   <p>Klistra in en tidsplan i importformatet – från Claude-skillen <b>tidsplan-import</b> eller kopierad från Excel. Raden med rubrikerna (Projekt, Moment, Start, Slut …) ska vara med. Du får se allt innan något sparas.</p>
   <textarea id="pText" spellcheck="false" aria-label="Tidsplan att klistra in" placeholder="Plan;Hotellet 8&#10;Projekt;Moment;Start;Slut;Resurser;Timmar;Färg;Följer efter;Klar;Kommentar&#10;Plan 8;STYR - Komplettering 8.1;2026-12-14;2026-12-16;FS;24;Orange;;;"></textarea>
   <p class="perr" id="pErr"></p>
@@ -457,9 +457,9 @@ const EXAMPLE=[
  ["Driftsättning VS1–VS6, VV1","Grön",32,[["2026-11-02","2026-11-04"],["2026-11-09","2026-11-10"]],""],
  ["Egenkontroll / funktionsprov","Grön",16,[["2026-11-11","2026-11-13"]],""],
  ["Slutbesiktning","Röd",4,[["2026-11-18","2026-11-18"]],""]];
-const fromDoc=d=>({progress:Math.max(0,Math.min(100,Math.round(Number(d.progress)||0))),done:!!d.done,mod:Number(d.mod)||0,kind:d.kind==="project"?"project":"task",parent:String(d.parent||""),collapsed:!!d.collapsed,name:String(d.name||(d.kind==="project"?"Nytt projekt":"Nytt moment")),color:CMAP[d.color]?d.color:"Blå",hours:Number(d.hours)||0,note:String(d.note||""),created:Number(d.created)||0,
+const fromDoc=d=>({assignee:String(d.assignee||"").toLowerCase(),deps:String(d.deps||""),progress:Math.max(0,Math.min(100,Math.round(Number(d.progress)||0))),done:!!d.done,mod:Number(d.mod)||0,kind:d.kind==="project"?"project":"task",parent:String(d.parent||""),collapsed:!!d.collapsed,name:String(d.name||(d.kind==="project"?"Nytt projekt":"Nytt moment")),color:CMAP[d.color]?d.color:"Blå",hours:Number(d.hours)||0,note:String(d.note||""),created:Number(d.created)||0,
   segs:(Array.isArray(d.segs)?d.segs:[]).filter(p=>p&&p.s&&p.e).map(p=>[pd(p.s),pd(p.e)])});
-const toDoc=t=>({progress:t.progress||0,done:!!t.done,mod:t.mod||0,kind:t.kind||"task",parent:t.parent||"",collapsed:!!t.collapsed,name:t.name,color:t.color,hours:t.hours,note:t.note,created:t.created,segs:t.segs.map(([s,e])=>({s:fd(s),e:fd(e)}))});
+const toDoc=t=>({assignee:t.assignee||"",deps:t.deps||"",progress:t.progress||0,done:!!t.done,mod:t.mod||0,kind:t.kind||"task",parent:t.parent||"",collapsed:!!t.collapsed,name:t.name,color:t.color,hours:t.hours,note:t.note,created:t.created,segs:t.segs.map(([s,e])=>({s:fd(s),e:fd(e)}))});
 const newId=()=>"t"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
 // ---------- persistence ----------
@@ -993,7 +993,8 @@ async function doImport(replace,imp0){
     if(_proj){const key=_proj.toLowerCase();if(!pByName.has(key)){const pid=newId();pByName.set(key,pid);tasks.set(pid,{kind:"project",parent:"",collapsed:false,name:_proj,color:"Blå",hours:0,note:"",created:c.created-1,segs:[]});ids.push(pid)}c.parent=pByName.get(key)}
     if(!_oid&&had.has((c.parent||"")+"\u0001"+c.name.toLowerCase())){dup++;return}
     const id=newId();if(_oid)idMap.set(_oid,id);tasks.set(id,c);ids.push(id);if(_deps&&_deps.length)depQ.push([id,_deps])});
-  ids.forEach(id=>{const t=tasks.get(id);if(t.parent&&idMap.has(t.parent))t.parent=idMap.get(t.parent)});
+  ids.forEach(id=>{const t=tasks.get(id);if(t.parent&&idMap.has(t.parent))t.parent=idMap.get(t.parent);
+    if(t.deps&&idMap.size)t.deps=depList(t).map(x=>idMap.get(x)).filter(Boolean).join(",")}); // JSON-kopia: beroenden pekar på nya id:n
   const miss=new Set();
   depQ.forEach(([id,names])=>{const t=tasks.get(id);const found=names.map(n=>{const k=n.toLowerCase();
       const hit=[...tasks].find(([o,x])=>o!==id&&x.kind!=="project"&&(x.parent||"")===(t.parent||"")&&x.name.toLowerCase()===k)||[...tasks].find(([o,x])=>o!==id&&x.kind!=="project"&&x.name.toLowerCase()===k);
@@ -1278,7 +1279,7 @@ $("bkCreate").onclick=async()=>{const b=$("bkCreate");b.disabled=true;$("bkMsg")
   $("bkLabel").value="";$("bkMsg").textContent="Backup skapad.";bkLoad()};
 async function bkDaily(){const {error}=await sb.rpc("ensure_daily_backup");if(error&&/function|schema cache|PGRST202/i.test(error.message+(error.code||"")))$("btnBackup").hidden=true}
 // ---------- ny version ----------
-const APP_BUILD="20261130-065533";let nvSnooze=0,nvFound=false;
+const APP_BUILD="20261130-071206";let nvSnooze=0,nvFound=false;
 async function checkVersion(){
   if(nvFound&&Date.now()<nvSnooze)return;
   try{const r=await fetch(location.pathname+"?v="+Date.now(),{cache:"no-store"});if(!r.ok)return;const t=await r.text();
