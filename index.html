@@ -562,7 +562,7 @@ const whoList=t=>String(t&&t.assignee||"").toLowerCase().split(/[,;\s]+/).filter
 const hasWho=(t,e)=>whoList(t).includes(e);
 const joinWho=arr=>[...new Set(arr.map(x=>x.trim().toLowerCase()).filter(Boolean))].sort().join(",");
 function whoBadges(t,id){const w=el("span","whos");const l=whoList(t);const cw=new Set((clashes.get(id)||[]).map(c=>c.who));
-  l.slice(0,3).forEach(e=>{const b=whoBadge(e);if(cw.has(e)){b.classList.add("clash");b.title+=" – dubbelbokad"}w.append(b)});if(l.length>3){const m=el("span","who more","+"+(l.length-3));m.title=l.slice(3).map(personName).join(", ");w.append(m)}return w}
+  l.slice(0,3).forEach(e=>{const b=whoBadge(e);if(cw.has(e)){b.classList.add("clash");b.title="Dubbelbokad: "+clashLines(id).filter(x=>x.startsWith(personName(e)+" ")).join(" · ");b.setAttribute("aria-label",b.title)}w.append(b)});if(l.length>3){const m=el("span","who more","+"+(l.length-3));m.title=l.slice(3).map(personName).join(", ");w.append(m)}return w}
 function whoBadge(e){const b=el("span","who"+(e===myEmail()?" me":""),initials(e));b.title=personName(e);return b}
 let myFold=new Set();try{myFold=new Set(JSON.parse(localStorage.getItem("tidsplan-fold")||"[]"))}catch(e){}
 function saveFold(){try{localStorage.setItem("tidsplan-fold",JSON.stringify([...myFold]))}catch(e){}}
@@ -697,7 +697,7 @@ function render(){
     if(P&&pc>0)nb.append(el("span","pct"+(pc>=100?" done":""),pctTxt(pc)));else if(!P&&!t.done&&pc>0)nb.append(el("span","pct",pc+" %"));
     if(!P&&t.assignee)nb.append(whoBadges(t,id));
     if(!P){const bad=depBad(id);if(bad.length){const w=el("span","deperr","!");w.title="Börjar innan "+bad.map(d=>d.p.name).join(", ")+" är klar";w.setAttribute("aria-label",w.title);nb.append(w)}
-      if(clashes.has(id)){const w=el("span","deperr clash","!");w.title="Dubbelbokad: "+clashLines(id).join(" · ");w.setAttribute("aria-label",w.title);nb.append(w)}}
+}
     else{const ck=(PL?planTasks(t.pid):kids(id)).filter(([cid])=>clashes.has(cid)).length;
       if(ck){const w=el("span","deperr clash","!");w.title=`Dubbelbokning i ${ck} moment`;w.setAttribute("aria-label",w.title);nb.append(w)}}
     c0.append(nb);
@@ -1352,7 +1352,7 @@ $("bkCreate").onclick=async()=>{const b=$("bkCreate");b.disabled=true;$("bkMsg")
   $("bkLabel").value="";$("bkMsg").textContent="Backup skapad.";bkLoad()};
 async function bkDaily(){const {error}=await sb.rpc("ensure_daily_backup");if(error&&/function|schema cache|PGRST202/i.test(error.message+(error.code||"")))$("btnBackup").hidden=true}
 // ---------- ny version ----------
-const APP_BUILD="20261214-132316";let nvSnooze=0,nvFound=false;
+const APP_BUILD="20261214-133241";let nvSnooze=0,nvFound=false;
 async function checkVersion(){
   if(nvFound&&Date.now()<nvSnooze)return;
   try{const r=await fetch(location.pathname+"?v="+Date.now(),{cache:"no-store"});if(!r.ok)return;const t=await r.text();
