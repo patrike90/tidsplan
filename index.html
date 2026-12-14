@@ -125,6 +125,18 @@ button,input,textarea{font:inherit;color:inherit}
 .row .lcell{height:calc(100% + 1px);border-bottom:1px solid var(--line);align-self:flex-start}
 .depsvg{position:absolute;top:0;pointer-events:none;z-index:1;overflow:visible}
 .deperr{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#D0342C;color:#fff;font-size:11px;font-weight:700;flex:0 0 16px}
+.deperr.clash{background:#E08A1E}
+.row.sumrow{border-top:2px solid var(--accent)}
+.row.sumrow .lcell{background:var(--surface2)}
+.row.sumrow .lname{cursor:default}.row.sumrow .lname .nm{font-weight:700}
+.row.sumrow .track{cursor:default}
+.sumseg{position:absolute;height:20px;border-radius:4px;font-size:11px;font-weight:600;padding:0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;line-height:20px;z-index:2;cursor:pointer;box-shadow:inset 0 -2px 0 rgba(0,0,0,.14)}
+.sumseg.done{opacity:.45}.sumseg.ext{cursor:default;outline:1px dashed rgba(0,0,0,.35);outline-offset:-1px}
+.row.sumrow .clashbar{top:2px;height:calc(100% - 4px)}
+.clashbar{position:absolute;top:3px;height:calc(var(--rowH) - 6px);border:2px solid #E08A1E;border-radius:5px;z-index:3;pointer-events:none;
+  background:repeating-linear-gradient(-45deg,rgba(224,138,30,.55) 0 4px,transparent 4px 9px)}
+.who.clash{box-shadow:0 0 0 2px #E08A1E}
+.depstate .clashtxt{color:#B4541A}
 .seg .prog,.psum .prog{position:absolute;left:0;top:0;bottom:0;background:rgba(0,0,0,.3);pointer-events:none}
 .pcell>.lname{flex:1 1 auto}
 .donechk{flex:0 0 auto;width:16px;height:16px;margin:0 10px 0 4px;accent-color:#2F7D3B;cursor:pointer}
@@ -356,7 +368,7 @@ body.editing .gwrap{border-color:#2F7D3B;box-shadow:0 0 0 1px #2F7D3B}
   <div class="ronote" id="fRoNote" hidden>Låst för ändringar – tryck <b>Redigera</b> för att ändra.</div>
   <div class="field"><label for="fName" id="fNameLbl">Moment</label><input id="fName" autocomplete="off"></div>
   <div class="field"><label>Färg</label><div class="swatches" id="fColors" role="radiogroup" aria-label="Färg"></div></div>
-  <div class="field" id="fWhoBox"><label>Resurser <span class="notice">(klicka för att välja en eller flera)</span></label><div class="whopick" id="fWho" role="group" aria-label="Resurser"></div></div>
+  <div class="field" id="fWhoBox"><label>Resurser <span class="notice">(klicka för att välja en eller flera)</span></label><div class="whopick" id="fWho" role="group" aria-label="Resurser"></div><div class="depstate" id="fClash" aria-live="polite"></div></div>
   <div class="field" id="fDepBox"><label>Följer efter <span class="notice">(ska vara klara innan detta moment börjar)</span></label><div class="whopick" id="fDeps" role="group" aria-label="Följer efter"></div><select id="fDepAdd" aria-label="Lägg till annat moment att följa efter"></select><div class="depstate" id="fDepState"></div></div>
   <div class="field" id="fParentBox"><label for="fParent">Projekt</label><select id="fParent"></select></div>
   <div class="field" id="fChildBox" hidden><label>Undermoment</label><div class="notice" id="fChildInfo"></div><div><button class="btn" id="fAddChild">+ Lägg till undermoment</button></div></div>
@@ -549,7 +561,8 @@ const initials=e=>{const n=personName(e).trim().split(/\s+/);return ((n[0]||"")[
 const whoList=t=>String(t&&t.assignee||"").toLowerCase().split(/[,;\s]+/).filter(Boolean);
 const hasWho=(t,e)=>whoList(t).includes(e);
 const joinWho=arr=>[...new Set(arr.map(x=>x.trim().toLowerCase()).filter(Boolean))].sort().join(",");
-function whoBadges(t){const w=el("span","whos");const l=whoList(t);l.slice(0,3).forEach(e=>w.append(whoBadge(e)));if(l.length>3){const m=el("span","who more","+"+(l.length-3));m.title=l.slice(3).map(personName).join(", ");w.append(m)}return w}
+function whoBadges(t,id){const w=el("span","whos");const l=whoList(t);const cw=new Set((clashes.get(id)||[]).map(c=>c.who));
+  l.slice(0,3).forEach(e=>{const b=whoBadge(e);if(cw.has(e)){b.classList.add("clash");b.title+=" – dubbelbokad"}w.append(b)});if(l.length>3){const m=el("span","who more","+"+(l.length-3));m.title=l.slice(3).map(personName).join(", ");w.append(m)}return w}
 function whoBadge(e){const b=el("span","who"+(e===myEmail()?" me":""),initials(e));b.title=personName(e);return b}
 let myFold=new Set();try{myFold=new Set(JSON.parse(localStorage.getItem("tidsplan-fold")||"[]"))}catch(e){}
 function saveFold(){try{localStorage.setItem("tidsplan-fold",JSON.stringify([...myFold]))}catch(e){}}
@@ -562,6 +575,25 @@ const tEnd=t=>t&&t.segs&&t.segs.length?Math.max(...t.segs.map(x=>x[1])):null;
 function depCheck(id){const t=tasks.get(id);const out=[];if(!t)return out;const s=tStart(t);
   depList(t).forEach(pid=>{const p=tasks.get(pid);if(!p||p.kind!=="task")return;const e=tEnd(p);if(s==null||e==null)return;out.push({pid,p,ok:s>=e})});return out}
 const depBad=id=>depCheck(id).filter(d=>!d.ok);
+// ---------- dubbelbokning: samma person på två moment samma arbetsdag (i alla planer, klara moment räknas inte) ----------
+let others=new Map(),othersAt=0,clashes=new Map(); // others = moment i andra planer när en enskild plan är öppen
+async function loadOthers(force){
+  if(!planId||isOv()||(!force&&Date.now()-othersAt<60000))return;othersAt=Date.now();const pid=planId;
+  const {data,error}=await sb.from("items").select("id,plan_id,kind,name,assignee,segs,done");
+  if(error||pid!==planId||!Array.isArray(data))return;
+  others=new Map(data.filter(r=>r.plan_id!==pid&&r.kind!=="project"&&r.assignee&&!r.done).map(r=>[r.id,fromRow(r)]));scheduleRender()}
+function computeClashes(){clashes=new Map();const by=new Map();
+  const add=(id,t)=>{if(t.kind!=="task"||t.done||!t.assignee)return;whoList(t).forEach(w=>{if(!by.has(w))by.set(w,[]);t.segs.forEach(([s,e])=>by.get(w).push({id,t,s,e}))})};
+  tasks.forEach((t,id)=>add(id,t));if(!isOv())others.forEach((t,id)=>{if(!tasks.has(id)&&t.planId!==planId)add(id,t)});
+  by.forEach((L,w)=>{L.sort((a,b)=>a.s-b.s);
+    for(let i=0;i<L.length;i++)for(let j=i+1;j<L.length&&L[j].s<=L[i].e;j++){const a=L[i],b=L[j];if(a.id===b.id)continue;
+      const lo=Math.max(a.s,b.s),hi=Math.min(a.e,b.e);if(!workdays(lo,hi))continue;
+      [[a,b],[b,a]].forEach(([x,y])=>{if(!tasks.has(x.id))return;if(!clashes.has(x.id))clashes.set(x.id,[]);clashes.get(x.id).push({who:w,oid:y.id,o:y.t,lo,hi})})}})}
+const planName=t=>(plans.get(t.planId)||{}).title||"annan plan";
+function clashLines(id){const t=tasks.get(id),m=new Map();
+  (clashes.get(id)||[]).forEach(c=>{const k=c.who+"|"+c.oid,x=m.get(k);if(x){x.lo=Math.min(x.lo,c.lo);x.hi=Math.max(x.hi,c.hi)}else m.set(k,{...c})});
+  return [...m.values()].sort((a,b)=>a.lo-b.lo).map(c=>`${personName(c.who)} är även på "${c.o.name}"${c.o.planId!==t.planId?" ("+planName(c.o)+")":""} ${fd(c.lo)}${c.hi!==c.lo?" – "+fd(c.hi):""}`)}
+function fillClash(){const b=$("fClash");if(!b)return;b.innerHTML="";if(!openId||!clashes.has(openId))return;clashLines(openId).forEach(x=>b.append(el("div","clashtxt","⚠ Dubbelbokad: "+x)))}
 function dependsOn(a,b,seen=new Set()){ // gör a (direkt eller indirekt) beroende av b?
   if(a===b)return true;if(seen.has(a))return false;seen.add(a);return depList(tasks.get(a)).some(x=>dependsOn(x,b,seen))}
 function drawDeps(rowEls,body){
@@ -618,10 +650,34 @@ function segEl(id,t,k,first){
     d.setAttribute("aria-label",`${t.name}, period ${k+1}: ${fd(s)} till ${fd(e)}`+(t.done?" (klar)":clampPct(t.progress)?` (${clampPct(t.progress)} % färdigt)`:""));
   return d;
 }
+// sammanställning för vald person: alla personens moment (alla planer) på en rad längst ner, överlapp i egna spår
+function sumRow(w){
+  const items=[],add=(id,t,ext)=>{if(t.kind==="task"&&hasWho(t,w))t.segs.forEach(([s,e])=>items.push({id,t,s,e,ext}))};
+  tasks.forEach((t,id)=>add(id,t,false));if(!isOv())others.forEach((t,id)=>{if(!tasks.has(id)&&t.planId!==planId)add(id,t,true)});
+  items.sort((a,b)=>a.s-b.s||b.e-a.e);const lanes=[];
+  items.forEach(it=>{let l=lanes.findIndex(end=>end<it.s);if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=it.e;it.l=l});
+  const LH=22,row=el("div","row sumrow");row.style.height=Math.max(34,Math.max(1,lanes.length)*LH+8)+"px";
+  const busy=new Set();let mn=Infinity,mx=-Infinity,hrs=0;const seenT=new Set();
+  items.forEach(it=>{mn=Math.min(mn,it.s);mx=Math.max(mx,it.e);for(let n=it.s;n<=it.e;n++)if(isWorkday(n))busy.add(n);if(!seenT.has(it.id)){seenT.add(it.id);hrs+=it.t.hours||0}});
+  const lc=el("div","lcell"),c0=el("div","pcell");c0.style.padding="0";const nb=el("div","lname");
+  const nm=el("span","nm","Sammanställning – "+personName(w));nb.append(nm,el("span","parts",String(seenT.size)));
+  nb.title=`Alla moment där ${personName(w)} är resurs${isOv()?"":" (även i andra planer)"}. Överlappande moment hamnar på egna spår, orange = dubbelbokat.`;c0.append(nb);
+  lc.append(c0,el("div","num",isFinite(mn)?fd(mn).slice(2):"–"),el("div","num",isFinite(mx)?fd(mx).slice(2):"–"),el("div","num",String(busy.size)),el("div","num",hrs?String(Math.round(hrs*10)/10).replace(".",","):"–"));
+  const tr=el("div","track");tr.dataset.id="__sum";tr.style.width=NDAYS*DW+"px";
+  items.forEach(it=>{const a=toIdx(it.s,true),b=toIdx(it.e,false);if(b<a)return;
+    const d=el("div","sumseg"+(it.t.done?" done":"")+(it.ext?" ext":""),it.t.name);d.style.left=a*DW+1+"px";d.style.width=Math.max(1,b-a+1)*DW-2+"px";d.style.top=4+it.l*LH+"px";
+    d.style.background=CMAP[it.t.color];d.style.color=inkOn(it.t.color);
+    d.title=`${it.t.name}${it.t.planId!==planId||isOv()?" · "+planName(it.t):""} · ${fd(it.s)} – ${fd(it.e)}${it.t.hours?" · "+it.t.hours+" h":""}${it.t.done?" · klar":""}${it.ext?" · öppna planen för att ändra":""}`;
+    if(!it.ext)d.dataset.open=it.id;tr.append(d)});
+  // dagar med mer än ett (ej klart) moment
+  const cnt=new Map();items.forEach(it=>{if(it.t.done)return;for(let n=it.s;n<=it.e;n++)if(isWorkday(n)){if(!cnt.has(n))cnt.set(n,new Set());cnt.get(n).add(it.id)}});
+  const dd=[...cnt].filter(([,v])=>v.size>1).map(([n])=>toIdx(n,true)).sort((a,b)=>a-b);
+  for(let i=0;i<dd.length;){let j=i;while(j+1<dd.length&&dd[j+1]===dd[j]+1)j++;const c=el("div","clashbar");c.style.left=dd[i]*DW+"px";c.style.width=(dd[j]-dd[i]+1)*DW+"px";tr.append(c);i=j+1}
+  row.append(lc,tr);return row}
 function render(){
   if(dragging){renderPending=true;return}
   const sl=$("gwrap").scrollLeft;
-  computeRange();
+  computeRange();computeClashes();
   document.documentElement.style.setProperty("--dw",DW+"px");
   renderHeader();
   const body=$("gbody");body.innerHTML="";
@@ -639,8 +695,11 @@ function render(){
     if(PL)nb.append(el("span","parts",String(planTasks(t.pid).length)));else if(P)nb.append(el("span","parts",String(kids(id).length)));else if(t.segs.length>1)nb.append(el("span","parts","×"+t.segs.length));
     const pc=pctOf(id);
     if(P&&pc>0)nb.append(el("span","pct"+(pc>=100?" done":""),pctTxt(pc)));else if(!P&&!t.done&&pc>0)nb.append(el("span","pct",pc+" %"));
-    if(!P&&t.assignee)nb.append(whoBadges(t));
-    if(!P){const bad=depBad(id);if(bad.length){const w=el("span","deperr","!");w.title="Börjar innan "+bad.map(d=>d.p.name).join(", ")+" är klar";w.setAttribute("aria-label",w.title);nb.append(w)}}
+    if(!P&&t.assignee)nb.append(whoBadges(t,id));
+    if(!P){const bad=depBad(id);if(bad.length){const w=el("span","deperr","!");w.title="Börjar innan "+bad.map(d=>d.p.name).join(", ")+" är klar";w.setAttribute("aria-label",w.title);nb.append(w)}
+      if(clashes.has(id)){const w=el("span","deperr clash","!");w.title="Dubbelbokad: "+clashLines(id).join(" · ");w.setAttribute("aria-label",w.title);nb.append(w)}}
+    else{const ck=(PL?planTasks(t.pid):kids(id)).filter(([cid])=>clashes.has(cid)).length;
+      if(ck){const w=el("span","deperr clash","!");w.title=`Dubbelbokning i ${ck} moment`;w.setAttribute("aria-label",w.title);nb.append(w)}}
     c0.append(nb);
     if(!P){const cb=el("input","donechk");cb.type="checkbox";cb.checked=!!t.done;cb.dataset.done=id;cb.title=t.done?"Klar – klicka för att ta bort klarmarkeringen":"Markera som klar";cb.setAttribute("aria-label","Klar: "+t.name);c0.append(cb)}
     if(P&&!PL){const ab=el("button","addc","+");ab.setAttribute("aria-label","Lägg till undermoment i "+t.name);ab.type="button";ab.dataset.addchild=id;ab.title="Lägg till undermoment";c0.append(ab)}
@@ -661,10 +720,13 @@ function render(){
         if(i>0){const prevEnd=toIdx(segs[i-1][0][1],false),st=toIdx(p[0],true);if(st>prevEnd+1){const g=el("div","pause");g.style.left=(prevEnd+1)*DW+2+"px";g.style.width=(st-prevEnd-1)*DW-4+"px";tr.append(g)}}
         tr.append(segEl(id,t,k,i===0));lastIdx=Math.max(lastIdx??-1e9,toIdx(p[1],false));
       });
+      const seen=new Set();(clashes.get(id)||[]).forEach(({lo,hi})=>{const k=lo+"-"+hi;if(seen.has(k))return;seen.add(k);
+        const a=toIdx(lo,true),b=toIdx(hi,false);if(b<a)return;const c=el("div","clashbar");c.style.left=a*DW+"px";c.style.width=(b-a+1)*DW+"px";tr.append(c)});
     }
-    if(lastIdx!=null){const lb=el("div","lbl"+(P?" pl":""));lb.style.left=(lastIdx+1)*DW+6+"px";if(!P&&t.assignee)lb.append(whoBadges(t));lb.append(document.createTextNode(t.name));if(h)lb.append(el("small",null,String(Math.round(h*10)/10).replace(".",",")+" h"));if(pc>0)lb.append(el("small",pc>=100?"ok":null,pctTxt(pc)));tr.append(lb)}
+    if(lastIdx!=null){const lb=el("div","lbl"+(P?" pl":""));lb.style.left=(lastIdx+1)*DW+6+"px";if(!P&&t.assignee)lb.append(whoBadges(t,id));lb.append(document.createTextNode(t.name));if(h)lb.append(el("small",null,String(Math.round(h*10)/10).replace(".",",")+" h"));if(pc>0)lb.append(el("small",pc>=100?"ok":null,pctTxt(pc)));tr.append(lb)}
     row.append(lc,tr);body.append(row);rowEls.set(id,row);
   });
+  if(wf)body.append(sumRow(wf));
   // tom rad för nytt moment
   const nr=el("div","row newrow");if(isOv())nr.hidden=true;const nl=el("div","lcell");const nbtn=el("button","lname");nbtn.type="button";nbtn.id="newRowBtn";nbtn.append(el("span","nm","+ Dra i raden eller klicka för nytt moment"));
   const nc=el("div");nc.style.padding="0";nc.append(nbtn);nl.append(nc);
@@ -682,6 +744,7 @@ function render(){
   $("stSpan").textContent=isFinite(mn)?`${fd(mn)} – ${fd(mx)} (${workdays(mn,mx)} dgr)`:"–";
   $("gwrap").scrollLeft=sl;
   if(openId)fillPanelSummary();
+  fillClash();
 }
 
 // ---------- drag ----------
@@ -691,7 +754,7 @@ gw.addEventListener("pointerdown",ev=>{
   if(ev.button!==0||!editMode)return;
   const seg=ev.target.closest(".seg"),tr=ev.target.closest(".track"),ps=ev.target.closest(".psum");
   if(!tr)return;
-  if(isPlanRow(tr.dataset.id))return; // planrader i översikten flyttas inte
+  if(isPlanRow(tr.dataset.id)||tr.dataset.id==="__sum")return; // planrader i översikten flyttas inte
   if(ps){const id=ps.dataset.id;const els=[ps,...kids(id).flatMap(([cid])=>[...gw.querySelectorAll(`.track[data-id="${cid}"] > *`)])];
     const lb=tr.querySelector(".lbl");if(lb)els.push(lb);tr.querySelectorAll(".mini").forEach(m=>els.push(m));
     const sp=spanOf(id);dragging={id,type:"p",x0:ev.clientX,a:toIdx(sp[0],true),b:toIdx(sp[1],false),el:ps,els:[...new Set(els)],moved:false,tr,pid:ev.pointerId};return}
@@ -709,7 +772,7 @@ gw.addEventListener("pointerdown",ev=>{
 });
 gw.addEventListener("pointermove",ev=>{
   if(!dragging){const pp=ev.target.closest&&ev.target.closest(".psum");if(pp){const t=T(pp.dataset.id),sp=spanOf(pp.dataset.id);showTip(ev.clientX,ev.clientY,`${t.name}${t.assignee?" ("+whoList(t).map(personName).join(", ")+")":""} · ${fd(sp[0])} – ${fd(sp[1])} · ${kids(pp.dataset.id).length} undermoment`);return}
-    const s=ev.target.closest&&ev.target.closest(".seg");if(s){const t=tasks.get(s.dataset.id),[a,b]=t.segs[+s.dataset.k];showTip(ev.clientX,ev.clientY,`${t.name} · ${fd(a)} → ${fd(b)} · ${workdays(a,b)} arb.dgr`)}else tip.hidden=true;return}
+    const s=ev.target.closest&&ev.target.closest(".seg");if(s){const t=tasks.get(s.dataset.id),[a,b]=t.segs[+s.dataset.k];showTip(ev.clientX,ev.clientY,`${t.name} · ${fd(a)} → ${fd(b)} · ${workdays(a,b)} arb.dgr`+(clashes.has(s.dataset.id)?" · ⚠ Dubbelbokad: "+clashLines(s.dataset.id).join(" · "):""))}else tip.hidden=true;return}
   const dx=ev.clientX-dragging.x0;if(!dragging.moved&&Math.abs(dx)>4){dragging.moved=true;try{dragging.tr.setPointerCapture(dragging.pid)}catch(e){}}if(!dragging.moved)return;
   const dc=Math.round(dx/DW);const d=dragging;
   if(d.type==="p"){d.na=d.a+dc;d.nb=d.b+dc;d.dc=dc;d.el.classList.add("drag");d.els.forEach(x=>x.style.transform=`translateX(${dc*DW}px)`)}
@@ -816,7 +879,7 @@ function openPanel(id,focusName){
     sel.value=isProj(t.parent)?t.parent:""}
   const sw=$("fColors");sw.innerHTML="";COLORS.forEach(([n,h])=>{const b=el("button","swatch");b.type="button";b.style.background=h;b.title=n;b.setAttribute("role","radio");b.setAttribute("aria-label",n);b.setAttribute("aria-checked",String(t.color===n));b.onclick=()=>{const tt=tasks.get(id);if(!tt)return;const old=tt.color;tt.color=n;persistSoon(id);
     if(tt.kind==="project")kids(id).forEach(([cid,c])=>{if(c.color===old){c.color=n;persistSoon(cid)}});openPanel(id);render()};sw.append(b)});
-  if(!P)renderPeriods();else fillPanelSummary();$("panel").hidden=false;$("scrim").hidden=false;$("fDelete").classList.remove("armed");$("fDelete").textContent=P?"Ta bort projekt":"Ta bort moment";
+  if(!P)renderPeriods();else fillPanelSummary();fillClash();$("panel").hidden=false;$("scrim").hidden=false;$("fDelete").classList.remove("armed");$("fDelete").textContent=P?"Ta bort projekt":"Ta bort moment";
   applyPanelRO();
   if(focusName&&editMode){$("fName").focus();$("fName").select()}
 }
@@ -860,7 +923,7 @@ function fillWhoSel(){const sel=$("whoSel");sel.innerHTML="";const add=(v,txt)=>
   [...members.keys()].filter(e=>e!==myEmail()).sort((a,b)=>personName(a).localeCompare(personName(b),"sv")).forEach(e=>add(e,personName(e)));
   if(whoFilter&&whoFilter!=="__me"&&!members.has(whoFilter))whoFilter="";sel.value=whoFilter}
 $("whoSel").onchange=()=>{whoFilter=$("whoSel").value;try{localStorage.setItem("tidsplan-who",whoFilter);localStorage.removeItem("tidsplan-mine")}catch(e){}render();
-  const e=whoF();setSave(!e?"Visar alla moment.":`Visar bara moment där ${whoFilter==="__me"?"du":personName(e)} är resurs`+(isOv()?" – i alla planer.":" i den här planen. Välj Översikt för att se alla planer."))};
+  const e=whoF();setSave(!e?"Visar alla moment.":`Visar bara moment där ${whoFilter==="__me"?"du":personName(e)} är resurs`+(isOv()?" – i alla planer.":" i den här planen. Sammanställningen längst ner tar med alla planer."))};
 $("btnFold").onclick=()=>{if(isOv()){const anyOpen=[...plans.keys()].some(k=>!ovCollapsed.has(k));ovCollapsed=new Set(anyOpen?[...plans.keys()]:[]);saveOv();render();return}const ps=[...tasks].filter(([,t])=>t.kind==="project");const anyOpen=ps.some(([id])=>!myFold.has(id));ps.forEach(([id])=>anyOpen?myFold.add(id):myFold.delete(id));saveFold();render()};
 $("btnToday").onclick=()=>{gw.scrollLeft=Math.max(0,toIdx(TODAY,true)*DW-DW*10)};
 ["z1","z2","z3"].forEach(z=>$(z).onclick=()=>{const c=gw.scrollLeft/DW;DW=+$(z).dataset.dw;["z1","z2","z3"].forEach(q=>$(q).setAttribute("aria-pressed",String(q===z)));render();gw.scrollLeft=c*DW});
@@ -1289,7 +1352,7 @@ $("bkCreate").onclick=async()=>{const b=$("bkCreate");b.disabled=true;$("bkMsg")
   $("bkLabel").value="";$("bkMsg").textContent="Backup skapad.";bkLoad()};
 async function bkDaily(){const {error}=await sb.rpc("ensure_daily_backup");if(error&&/function|schema cache|PGRST202/i.test(error.message+(error.code||"")))$("btnBackup").hidden=true}
 // ---------- ny version ----------
-const APP_BUILD="20261214-114547";let nvSnooze=0,nvFound=false;
+const APP_BUILD="20261214-132316";let nvSnooze=0,nvFound=false;
 async function checkVersion(){
   if(nvFound&&Date.now()<nvSnooze)return;
   try{const r=await fetch(location.pathname+"?v="+Date.now(),{cache:"no-store"});if(!r.ok)return;const t=await r.text();
@@ -1302,8 +1365,8 @@ $("nvReload").onclick=async()=>{const b=$("nvReload");b.disabled=true;b.textCont
 $("appVer").textContent=APP_BUILD.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})\d{2}$/,"$1.$2.$3-$4$5");
 $("nvLater").onclick=()=>{$("newVer").hidden=true;nvSnooze=Date.now()+30*60*1000};
 setInterval(checkVersion,5*60*1000);
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkVersion()});
-window.addEventListener("focus",checkVersion);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){checkVersion();loadOthers()}});
+window.addEventListener("focus",()=>{checkVersion();loadOthers()});
 // ---------- planer ----------
 function saveOv(){try{localStorage.setItem("tidsplan-ov",JSON.stringify([...ovCollapsed]))}catch(e){}}
 function fillPlanSel(){const sel=$("planSel");sel.innerHTML="";{const o=el("option",null,"Översikt – alla planer");o.value=OV;sel.append(o)}[...plans.values()].sort((a,b)=>a.title.localeCompare(b.title,"sv")).forEach(p=>{const o=el("option",null,p.title);o.value=p.id;sel.append(o)});if(planId)sel.value=planId}
@@ -1319,7 +1382,7 @@ async function openPlan(id){
   if(error){setSave("Kunde inte hämta planen: "+sbErr(error),true);return}
   if(planId!==id)return;
   tasks=new Map(data.map(r=>[r.id,fromRow(r)]));render();if(id===OV)setSave(`Översikt över ${plans.size} planer – klicka på en plans namn för att öppna den. Moment kan flyttas och redigeras här också.`);else setSave(tasks.size?"Klar – ändringar sparas automatiskt och syns direkt hos alla.":"Planen är tom – lägg till ett projekt eller importera en fil.");
-  subscribe(id);
+  subscribe(id);if(id===OV)others=new Map();else loadOthers(true);
 }
 function subscribe(id){
   if(chan)sb.removeChannel(chan);liveState(false,"Ansluter…");
