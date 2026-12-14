@@ -582,10 +582,12 @@ async function loadOthers(force){
   const {data,error}=await sb.from("items").select("id,plan_id,kind,name,assignee,segs,done");
   if(error||pid!==planId||!Array.isArray(data))return;
   others=new Map(data.filter(r=>r.plan_id!==pid&&r.kind!=="project"&&r.assignee&&!r.done).map(r=>[r.id,fromRow(r)]));scheduleRender()}
+const noClash=t=>/projektledning/i.test(t.name||""); // projektledning löper över hela projekt – räknas inte som dubbelbokning
 function computeClashes(){clashes=new Map();const by=new Map();
-  const add=(id,t)=>{if(t.kind!=="task"||t.done||!t.assignee)return;whoList(t).forEach(w=>{if(!by.has(w))by.set(w,[]);t.segs.forEach(([s,e])=>by.get(w).push({id,t,s,e}))})};
+  const add=(id,t)=>{if(t.kind!=="task"||t.done||!t.assignee||noClash(t))return;whoList(t).forEach(w=>{if(!by.has(w))by.set(w,[]);t.segs.forEach(([s,e])=>by.get(w).push({id,t,s,e}))})};
   tasks.forEach((t,id)=>add(id,t));if(!isOv())others.forEach((t,id)=>{if(!tasks.has(id)&&t.planId!==planId)add(id,t)});
-  by.forEach((L,w)=>{L.sort((a,b)=>a.s-b.s);
+  const wf=whoF(); // med personfilter: bara den valda personens krockar
+  by.forEach((L,w)=>{if(wf&&w!==wf)return;L.sort((a,b)=>a.s-b.s);
     for(let i=0;i<L.length;i++)for(let j=i+1;j<L.length&&L[j].s<=L[i].e;j++){const a=L[i],b=L[j];if(a.id===b.id)continue;
       const lo=Math.max(a.s,b.s),hi=Math.min(a.e,b.e);if(hi<TODAY||!workdays(lo,hi))continue; // passerade krockar visas inte
       [[a,b],[b,a]].forEach(([x,y])=>{if(!tasks.has(x.id))return;if(!clashes.has(x.id))clashes.set(x.id,[]);clashes.get(x.id).push({who:w,oid:y.id,o:y.t,lo,hi})})}})}
@@ -670,7 +672,7 @@ function sumRow(w){
     d.title=`${it.t.name}${it.t.planId!==planId||isOv()?" · "+planName(it.t):""} · ${fd(it.s)} – ${fd(it.e)}${it.t.hours?" · "+it.t.hours+" h":""}${it.t.done?" · klar":""}${it.ext?" · öppna planen för att ändra":""}`;
     if(!it.ext)d.dataset.open=it.id;tr.append(d)});
   // dagar med mer än ett (ej klart) moment
-  const cnt=new Map();items.forEach(it=>{if(it.t.done)return;for(let n=Math.max(it.s,TODAY);n<=it.e;n++)if(isWorkday(n)){if(!cnt.has(n))cnt.set(n,new Set());cnt.get(n).add(it.id)}});
+  const cnt=new Map();items.forEach(it=>{if(it.t.done||noClash(it.t))return;for(let n=Math.max(it.s,TODAY);n<=it.e;n++)if(isWorkday(n)){if(!cnt.has(n))cnt.set(n,new Set());cnt.get(n).add(it.id)}});
   const dd=[...cnt].filter(([,v])=>v.size>1).map(([n])=>toIdx(n,true)).sort((a,b)=>a-b);
   for(let i=0;i<dd.length;){let j=i;while(j+1<dd.length&&dd[j+1]===dd[j]+1)j++;const c=el("div","clashbar");c.style.left=dd[i]*DW+"px";c.style.width=(dd[j]-dd[i]+1)*DW+"px";tr.append(c);i=j+1}
   row.append(lc,tr);return row}
@@ -1352,7 +1354,7 @@ $("bkCreate").onclick=async()=>{const b=$("bkCreate");b.disabled=true;$("bkMsg")
   $("bkLabel").value="";$("bkMsg").textContent="Backup skapad.";bkLoad()};
 async function bkDaily(){const {error}=await sb.rpc("ensure_daily_backup");if(error&&/function|schema cache|PGRST202/i.test(error.message+(error.code||"")))$("btnBackup").hidden=true}
 // ---------- ny version ----------
-const APP_BUILD="20261214-133501";let nvSnooze=0,nvFound=false;
+const APP_BUILD="20261214-133851";let nvSnooze=0,nvFound=false;
 async function checkVersion(){
   if(nvFound&&Date.now()<nvSnooze)return;
   try{const r=await fetch(location.pathname+"?v="+Date.now(),{cache:"no-store"});if(!r.ok)return;const t=await r.text();
