@@ -186,6 +186,9 @@ body.editing .gwrap{border-color:#2F7D3B;box-shadow:0 0 0 1px #2F7D3B}
 .who.me{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .lname .who{margin-left:2px}
 .btn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.whosel{border:1px solid var(--line2);background:var(--surface);border-radius:6px;padding:6px 8px;font:inherit;font-weight:500;max-width:220px;cursor:pointer}
+.whosel:hover{border-color:var(--accent)}
+.whosel.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .mlist{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow:auto}
 .mrow{display:grid;grid-template-columns:30px 1fr;gap:8px;align-items:center}
 .mrow input{border:1px solid var(--line2);background:var(--surface2);border-radius:5px;padding:6px 8px;width:100%}
@@ -312,7 +315,7 @@ body.editing .gwrap{border-color:#2F7D3B;box-shadow:0 0 0 1px #2F7D3B}
     <button class="btn" id="btnTpl">+ Apparatskåp (mall)</button>
     <button class="btn" id="btnAdd">+ Nytt moment</button>
     <button class="btn" id="btnDeps" aria-pressed="true" title="Visa pilar för beroenden mellan moment">Beroenden</button>
-    <button class="btn" id="btnMine" aria-pressed="false" title="Visa bara moment där du är resurs">Bara mina</button>
+    <select class="whosel" id="whoSel" aria-label="Visa moment för person" title="Visa bara moment där vald person är resurs – välj Översikt för att se alla planer"></select>
     <button class="btn" id="btnFold">Fäll ihop alla</button>
     <button class="btn" id="btnToday">Idag</button>
     <div class="zoom" role="group" aria-label="Zoom">
@@ -537,8 +540,10 @@ function segFill(t,k){const p=t.done?100:clampPct(t.progress);if(!p)return 0;if(
 const pctTxt=p=>p>=100?"✓ 100 %":p+" %";
 function wdOf(id){const t=T(id);if(t.kind==="project"||t.kind==="plan"){const sp=spanOf(id);return sp?workdays(sp[0],sp[1]):0}return t.segs.reduce((a,[s,e])=>a+workdays(s,e),0)}
 // ---------- resurser ----------
-let members=new Map(),resOK=false,mineOnly=false,SB_ORIGIN="";try{mineOnly=localStorage.getItem("tidsplan-mine")==="1"}catch(e){}
+// personfilter: "" = alla, "__me" = jag, annars en e-postadress (gamla "Bara mina" tas över)
+let members=new Map(),resOK=false,whoFilter="",SB_ORIGIN="";try{whoFilter=localStorage.getItem("tidsplan-who")||(localStorage.getItem("tidsplan-mine")==="1"?"__me":"")}catch(e){}
 const myEmail=()=>(me&&me.email||"").toLowerCase();
+const whoF=()=>whoFilter==="__me"?myEmail():whoFilter;
 const personName=e=>{e=(e||"").toLowerCase();return members.get(e)||e.split("@")[0].replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase())};
 const initials=e=>{const n=personName(e).trim().split(/\s+/);return ((n[0]||"")[0]||"").toUpperCase()+((n[1]||"")[0]||"").toUpperCase()};
 const whoList=t=>String(t&&t.assignee||"").toLowerCase().split(/[,;\s]+/).filter(Boolean);
@@ -576,7 +581,7 @@ function drawDeps(rowEls,body){
       path.setAttribute("marker-end",`url(#arr-${ok?"ok":"bad"})`);svg.append(path);n++})});
   if(n)body.append(svg);
 }
-function displayList(all){const out=displayListRaw(all);if(!mineOnly)return out;const me2=myEmail();
+function displayList(all){const out=displayListRaw(all);const me2=whoF();if(!me2)return out;
   const mine=([,t])=>t.kind==="task"&&hasWho(t,me2);
   return out.filter(({id,t})=>t.kind==="task"?hasWho(t,me2):t.kind==="plan"?planTasks(t.pid).some(mine):kids(id).some(mine))}
 function displayListRaw(all){ // [{id,t,level}] – projekt följt av sina undermoment
@@ -621,7 +626,7 @@ function render(){
   renderHeader();
   const body=$("gbody");body.innerHTML="";
   const list=displayList(false);let tot=0,mn=Infinity,mx=-Infinity,nTask=0;
-  tasks.forEach(t=>{if(t.kind!=="project"){nTask++;tot+=t.hours||0;t.segs.forEach(([s,e])=>{mn=Math.min(mn,s);mx=Math.max(mx,e)})}});
+  const wf=whoF();tasks.forEach(t=>{if(t.kind!=="project"&&(!wf||hasWho(t,wf))){nTask++;tot+=t.hours||0;t.segs.forEach(([s,e])=>{mn=Math.min(mn,s);mx=Math.max(mx,e)})}});
   const rowEls=new Map();
   list.forEach(({id,t,level})=>{
     const PL=t.kind==="plan";const P=t.kind==="project"||PL;const sp=spanOf(id);
@@ -672,7 +677,7 @@ function render(){
   $("stN").textContent=nTask;$("stH").textContent=String(Math.round(tot*10)/10).replace(".",",");
   if(isOv()){$("btnFold").hidden=!plans.size;$("btnFold").textContent=[...plans.keys()].some(k=>!ovCollapsed.has(k))?"Fäll ihop alla planer":"Fäll ut alla planer"}
   else{const ps=[...tasks].filter(([,t])=>t.kind==="project");$("btnFold").hidden=!ps.length;$("btnFold").textContent=ps.some(([id])=>!myFold.has(id))?"Fäll ihop alla":"Fäll ut alla"}
-  $("btnMine").setAttribute("aria-pressed",String(mineOnly));$("btnMine").hidden=!resOK;
+  $("whoSel").hidden=!resOK;$("whoSel").classList.toggle("on",!!wf);
   ["btnProj","btnTpl","btnAdd","btnImport","btnPaste","btnDelPlan","btnSaveJson"].forEach(b=>{const e=$(b);if(e)e.hidden=isOv()});$("planTitle").readOnly=isOv()||!editMode;
   $("stSpan").textContent=isFinite(mn)?`${fd(mn)} – ${fd(mx)} (${workdays(mn,mx)} dgr)`:"–";
   $("gwrap").scrollLeft=sl;
@@ -850,7 +855,12 @@ let armT;$("fDelete").onclick=()=>{const b=$("fDelete");const P=isProj(openId);c
 
 // ---------- toolbar ----------
 $("btnAdd").onclick=openNew;$("btnProj").onclick=newProject;
-$("btnMine").onclick=()=>{mineOnly=!mineOnly;try{localStorage.setItem("tidsplan-mine",mineOnly?"1":"0")}catch(e){}render();setSave(mineOnly?"Visar bara moment där du är resurs.":"Visar alla moment.")};
+function fillWhoSel(){const sel=$("whoSel");sel.innerHTML="";const add=(v,txt)=>{const o=el("option",null,txt);o.value=v;sel.append(o)};
+  add("","Alla personer");add("__me","Bara mina");
+  [...members.keys()].filter(e=>e!==myEmail()).sort((a,b)=>personName(a).localeCompare(personName(b),"sv")).forEach(e=>add(e,personName(e)));
+  if(whoFilter&&whoFilter!=="__me"&&!members.has(whoFilter))whoFilter="";sel.value=whoFilter}
+$("whoSel").onchange=()=>{whoFilter=$("whoSel").value;try{localStorage.setItem("tidsplan-who",whoFilter);localStorage.removeItem("tidsplan-mine")}catch(e){}render();
+  const e=whoF();setSave(!e?"Visar alla moment.":`Visar bara moment där ${whoFilter==="__me"?"du":personName(e)} är resurs`+(isOv()?" – i alla planer.":" i den här planen. Välj Översikt för att se alla planer."))};
 $("btnFold").onclick=()=>{if(isOv()){const anyOpen=[...plans.keys()].some(k=>!ovCollapsed.has(k));ovCollapsed=new Set(anyOpen?[...plans.keys()]:[]);saveOv();render();return}const ps=[...tasks].filter(([,t])=>t.kind==="project");const anyOpen=ps.some(([id])=>!myFold.has(id));ps.forEach(([id])=>anyOpen?myFold.add(id):myFold.delete(id));saveFold();render()};
 $("btnToday").onclick=()=>{gw.scrollLeft=Math.max(0,toIdx(TODAY,true)*DW-DW*10)};
 ["z1","z2","z3"].forEach(z=>$(z).onclick=()=>{const c=gw.scrollLeft/DW;DW=+$(z).dataset.dw;["z1","z2","z3"].forEach(q=>$(q).setAttribute("aria-pressed",String(q===z)));render();gw.scrollLeft=c*DW});
@@ -1139,8 +1149,8 @@ $("tCreate").onclick=()=>{
 // ---------- resurser och kalender ----------
 async function loadMembers(){
   const {data,error}=await sb.rpc("list_members");
-  if(error){resOK=false;["btnPeople","btnCal","btnMine"].forEach(b=>$(b).hidden=true);console.warn("Resurser saknas – kör supabase_v2_resurser.sql",error);return}
-  resOK=true;members=new Map(data.map(m=>[m.email.toLowerCase(),m.display_name||""]));["btnPeople","btnCal"].forEach(b=>$(b).hidden=false);
+  if(error){resOK=false;["btnPeople","btnCal","whoSel"].forEach(b=>$(b).hidden=true);console.warn("Resurser saknas – kör supabase_v2_resurser.sql",error);return}
+  resOK=true;members=new Map(data.map(m=>[m.email.toLowerCase(),m.display_name||""]));["btnPeople","btnCal"].forEach(b=>$(b).hidden=false);fillWhoSel();
 }
 function xOpen(id){$(id).hidden=false;$("xScrim").hidden=false}
 function xClose(){["calDlg","pplDlg","bkDlg"].forEach(i=>$(i).hidden=true);$("xScrim").hidden=true}
@@ -1163,7 +1173,7 @@ $("btnPeople").onclick=()=>{
   [...members.keys()].sort().forEach(e=>{
     const ts=[...tasks.values()].filter(t=>t.kind==="task"&&hasWho(t,e));const h=ts.reduce((a,t)=>a+(t.hours||0),0);
     const row=el("div","mrow");const badge=whoBadge(e);const inp=el("input");inp.value=members.get(e)||"";inp.placeholder=personName(e);inp.setAttribute("aria-label","Namn för "+e);
-    inp.disabled=!editMode;inp.onchange=async()=>{if(!editMode)return;const {error}=await sb.rpc("set_member_name",{p_email:e,p_name:inp.value});if(error){setSave(error.message,true);return}members.set(e,inp.value.trim());badge.textContent=initials(e);setSave("Namnet är sparat.")};
+    inp.disabled=!editMode;inp.onchange=async()=>{if(!editMode)return;const {error}=await sb.rpc("set_member_name",{p_email:e,p_name:inp.value});if(error){setSave(error.message,true);return}members.set(e,inp.value.trim());badge.textContent=initials(e);fillWhoSel();setSave("Namnet är sparat.")};
     row.append(badge,inp,el("small",null,`${e} · ${ts.length} moment${h?" · "+String(Math.round(h*10)/10).replace(".",",")+" h":""}${isOv()?"":" i den här planen"}`));box.append(row)});
   xOpen("pplDlg");
 };
@@ -1279,7 +1289,7 @@ $("bkCreate").onclick=async()=>{const b=$("bkCreate");b.disabled=true;$("bkMsg")
   $("bkLabel").value="";$("bkMsg").textContent="Backup skapad.";bkLoad()};
 async function bkDaily(){const {error}=await sb.rpc("ensure_daily_backup");if(error&&/function|schema cache|PGRST202/i.test(error.message+(error.code||"")))$("btnBackup").hidden=true}
 // ---------- ny version ----------
-const APP_BUILD="20261130-071206";let nvSnooze=0,nvFound=false;
+const APP_BUILD="20261214-114547";let nvSnooze=0,nvFound=false;
 async function checkVersion(){
   if(nvFound&&Date.now()<nvSnooze)return;
   try{const r=await fetch(location.pathname+"?v="+Date.now(),{cache:"no-store"});if(!r.ok)return;const t=await r.text();
